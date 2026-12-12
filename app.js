@@ -60,7 +60,7 @@ async function start(triggered=false){
  const startFromSolo=state==='solo';
  stopPlayback();stopMic();
  try{await audio();}catch(e){status('音频错误');$('hint').textContent=e.message;return;}
- if(startFromSolo){status('请先选择入鼓段落');$('hint').textContent='后续鼓谱尚未录入，现只能重播已录入的七行';return;}
+ if(startFromSolo){selectLine(+$('lineSelect').value);}
  state='playing';countIn=triggered?0:$('countIn').checked?4:0;
  nextAt=ctx.currentTime+.035;status('演奏中');$('manual').textContent='Ⅱ 暂停';schedule();timer=setInterval(schedule,20);display();
 }
