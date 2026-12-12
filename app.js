@@ -27,7 +27,8 @@ function stopMic(){cancelAnimationFrame(listenFrame);listenFrame=null;if(stream)
 function reset(){stopPlayback();stopMic();state='idle';selectLine(0);status('准备就绪');$('hint').textContent='等待鼓声或手动开始';$('lineSelect').value=0;}
 async function audio(){if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error('不支持音频');ctx=new AC();}await ctx.resume();if(ctx.state!=='running')throw new Error('无法启动音频');}
 function beep(name,t,click){
- if(!ctx)return;let o=ctx.createOscillator(),g=ctx.createGain(),d=click?.035:name==='B'?.13:.055;
+ if(!ctx||t<ctx.currentTime-.015)return;
+ t=Math.max(t,ctx.currentTime);let o=ctx.createOscillator(),g=ctx.createGain(),d=click?.035:name==='B'?.13:.055;
  o.connect(g);g.connect(ctx.destination);o.type=click?'sine':name==='B'?'sine':'triangle';
  o.frequency.setValueAtTime(click?name==='B'?1400:900:name==='B'?110:650,t);
  if(!click)o.frequency.exponentialRampToValueAtTime(name==='B'?50:220,t+d);
@@ -50,21 +51,21 @@ function display(){
  if(state!=='playing'&&state!=='ending')return;
  while(pending.length&&pending[0].t<=ctx.currentTime){
  const e=pending.shift();
- if(e.end){stopPlayback();complete=52;if($('solo').checked){state='solo';status('独奏等待');$('hint').textContent='前七行结束：后续鼓谱尚未录入，请选择起始行测试';}else{state='done';status('已完成');$('hint').textContent='前七行演奏完成';}draw(6,7,-1,52);return;}
+ if(e.end){stopPlayback();stopMic();complete=52;if($('solo').checked){state='solo';status('独奏等待');$('hint').textContent='前七行结束：后续鼓谱尚未录入，请选择起始行测试';}else{state='done';status('已完成');$('hint').textContent='前七行演奏完成';}draw(6,7,-1,52);return;}
  if(e.pre){$('hint').textContent='预备 '+e.pre+' / 4';continue;}
  draw(e.l,e.r,e.s,e.c);
  }
  visual=requestAnimationFrame(display);
 }
-async function start(triggered=false){
+async function start(triggered=false,hitTime=0){
  const startFromSolo=state==='solo';
- stopPlayback();stopMic();
- try{await audio();}catch(e){status('音频错误');$('hint').textContent=e.message;return;}
+ stopPlayback();
+ if(triggered){cancelAnimationFrame(listenFrame);listenFrame=null;$('level').textContent='已触发';$('arm').textContent='🎙 等待第一声鼓';}else{stopMic();try{await audio();}catch(e){status('音频错误');$('hint').textContent=e.message;return;}}
  if(startFromSolo){selectLine(+$('lineSelect').value);}
  state='playing';countIn=triggered?0:$('countIn').checked?4:0;
- nextAt=ctx.currentTime+.035;status('演奏中');$('manual').textContent='Ⅱ 暂停';schedule();timer=setInterval(schedule,20);display();
+ nextAt=triggered?hitTime-Number($('offset').value)/1000:ctx.currentTime+.035;status('演奏中');$('manual').textContent='Ⅱ 暂停';schedule();timer=setInterval(schedule,20);display();
 }
-function pause(){if(state!=='playing'&&state!=='ending')return;const current=pending.find(e=>!e.pre&&!e.end);if(current){line=current.l;rep=current.r;step=current.s;complete=current.c;}stopPlayback();status('已暂停');$('hint').textContent='点击手动开始继续';}
+function pause(){if(state!=='playing'&&state!=='ending')return;const current=pending.find(e=>!e.pre&&!e.end);if(current){line=current.l;rep=current.r;step=current.s;complete=current.c;}stopPlayback();stopMic();status('已暂停');$('hint').textContent='点击手动开始继续';}
 async function arm(){
  if(state==='armed'){stopMic();state='idle';status('取消监听');return;}
  if(state==='playing'||state==='ending')pause();
@@ -84,7 +85,7 @@ function listen(){
  const rms=Math.sqrt(energy/buffer.length);
  $('meter').style.width=Math.min(100,peak*160)+'%';
  const threshold=.018+(1-Number($('sens').value)/100)*.16;
- if(performance.now()-startedAt>800&&rms>threshold&&peak>threshold*1.6&&rms>lastMic*1.25){start(true);return;}
+ if(performance.now()-startedAt>800&&rms>threshold&&peak>threshold*1.6&&rms>lastMic*1.25){start(true,ctx.currentTime);return;}
  lastMic=.75*lastMic+.25*rms;listenFrame=requestAnimationFrame(listen);
 }
 reps.forEach((n,i)=>{const o=document.createElement('option');o.value=i;o.textContent='第 '+(i+1)+' 行 ×'+n;$('lineSelect').append(o);});
@@ -92,6 +93,8 @@ $('lineSelect').onchange=()=>{stopPlayback();stopMic();state='idle';selectLine(+
 function changeBpm(n){bpm=Math.max(40,Math.min(180,Math.round(n)));$('bpm').value=bpm;$('bpmText').textContent=bpm+' BPM';}
 $('bpm').oninput=e=>changeBpm(+e.target.value);$('minus').onclick=()=>changeBpm(bpm-1);$('plus').onclick=()=>changeBpm(bpm+1);
 $('sens').oninput=e=>$('sensText').textContent=e.target.value+'%';
+$('offset').oninput=e=>$('offsetText').textContent=e.target.value+' ms';
+$('restart').onclick=()=>{reset();arm();};
 $('arm').onclick=arm;$('manual').onclick=()=>state==='playing'||state==='ending'?pause():start();$('reset').onclick=reset;
 $('wait').onclick=()=>{stopPlayback();stopMic();state='solo';status('独奏等待');$('hint').textContent='独奏期间按“等待第一声鼓”，用于已录入行的重新触发测试';};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(state==='playing'||state==='ending'))pause();});
